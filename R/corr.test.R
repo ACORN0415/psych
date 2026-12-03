@@ -73,11 +73,17 @@ if (adjust !="none") {
       cnR <- abbreviate(rownames(r),minlength=minlength) 
       cnC <- abbreviate(colnames(r),minlength=minlength) 
       
-       k <- 1
-     for(i in 1:(nvar-1)) {for (j in (i+1):nvar) {
-      rownames(ci)[k] <- paste(cnC[i],cnR[j],sep="-")
-      k<- k +1 }}
-      
+      if (nvar > 1L) {
+          pairs <- which(lower.tri(r), arr.ind = TRUE)
+          labels <- paste(cnC[pairs[, 2L]], cnR[pairs[, 1L]], sep = "-")
+          ci <- corrTestLabelRows(ci, labels)
+      } else {
+          k <- 1
+          for (i in 1:(nvar - 1)) for (j in (i + 1):nvar) {
+              rownames(ci)[k] <- paste(cnC[i], cnR[j], sep = "-")
+              k <- k + 1
+          }
+      }
     } else { #non symmetric case 
     n.x <- NCOL(x)
     n.y <- NCOL(y)
@@ -97,11 +103,10 @@ if (adjust !="none") {
   ci.adj <- data.frame(lower.adj=as.vector(lower.corrected),r=as.vector(r),upper.adj= as.vector(upper.corrected))
   cnR <- abbreviate(rownames(r),minlength=minlength)  #added minlength as a parameter than fixed to 5  5/28/18
   cnC <- abbreviate(colnames(r),minlength=minlength)
-  k <- 1
-      for(i in 1:NCOL(y)) {for (j in 1:NCOL(x)) {
-      rownames(ci)[k] <- paste(cnR[j],cnC[i],sep="-") 
-      rownames(ci2)[k] <- paste(cnR[j],cnC[i],sep="-")   
-      k<- k +1 }}
+  labels <- paste(rep(cnR[seq_len(n.x)], n.y),
+                  rep(cnC[seq_len(n.y)], each = n.x), sep = "-")
+  ci <- corrTestLabelRows(ci, labels)
+  ci2 <- corrTestLabelRows(ci2, labels)
     }
 } else {ci <-  ci2 <-  sef <- ci.adj <- NULL
     }
@@ -110,6 +115,18 @@ result <- list(r = r,n=n,t=t,p=p,p.adj = pa,se=se,sef=sef, adjust=adjust,sym =sy
 class(result) <- c("psych", "corr.test")
 return(result)
 }
+# Set names in one assignment. Retain the data-frame duplicate-name error
+# in the order the caller's labels would previously have been assigned.
+corrTestLabelRows <- function(frame, labels) {
+    if (anyDuplicated(labels)) {
+        for (i in seq_along(labels))
+            rownames(frame)[i] <- labels[i]
+    } else {
+        rownames(frame) <- labels
+    }
+    frame
+}
+
 #modified 1/4/14 to report sample size once if they are all equal
 #modified 3/12/14 to report confidence intervals (suggested by Alexander Weiss)
 #modified 3/27/14 to correct bug detected by Clemens Fell
