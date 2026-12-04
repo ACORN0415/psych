@@ -30,3 +30,9 @@ Times cover the complete corr.test call. The wide input is measured with and wit
 
 Results matched in all 4 cases. Equality checks cover return values, attributes and warning messages. Numeric comparisons allow a relative tolerance of 1e-12 when values are not identical.
 <!-- fork-validation: end -->
+
+## Expanded optimization
+
+Complete-data Spearman calculations share column ranks, and corr.p sets confidence-interval labels in bulk. The 220 × 80 Spearman case went from 367.5 ms to 11.9 ms.
+
+[Project benchmarks](https://github.com/ACORN0415/r-package-performance#확장-검증)

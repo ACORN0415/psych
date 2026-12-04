@@ -4,22 +4,17 @@ function(x,y=NULL,use="pairwise",method="pearson",adjust="holm",alpha=.05,ci=TRU
 cl <- match.call()
 
 if(normal) {     #the normal case 
-if(is.null(y)) {r <- cor(x,use=use,method=method)
- sym <- TRUE
-n <- t(!is.na(x)) %*% (!is.na(x))
-
-} else {r <- cor(x,y,use=use,method=method)
-  sym=FALSE
-n <- t(!is.na(x)) %*% (!is.na(y))}
+sym <- is.null(y)
+r <- if(sym) cor(x,use=use,method=method) else cor(x,y,use=use,method=method)
+n <- corrTestCounts(x, y, compact = TRUE)
 if((use=="complete") | (min(n) == max(n))) n <- min(n)
 t <- (r*sqrt(n-2))/sqrt(1-r^2)
 #p <- 2*(1 - pt(abs(t),(n-2)))
 p <- -2 *  expm1(pt(abs(t),(n-2),log.p=TRUE))  #suggested by Nicholas Clark 
 se <- sqrt((1-r*r)/(n-2))
 } else {temp <- prob.Kendall(x=x,y=y,method=method)
-if(is.null(y)) { sym <- TRUE
-    n <- t(!is.na(x)) %*% (!is.na(x))} else {sym <- FALSE
-    n <- t(!is.na(x)) %*% (!is.na(y))}
+sym <- is.null(y)
+n <- corrTestCounts(x, y)
 r <- temp$r
 p <- temp$p
 
@@ -115,6 +110,24 @@ result <- list(r = r,n=n,t=t,p=p,p.adj = pa,se=se,sef=sef, adjust=adjust,sym =sy
 class(result) <- c("psych", "corr.test")
 return(result)
 }
+# A complete input always has the same observation count for every pair.
+# Otherwise construct each presence mask only once.
+corrTestCounts <- function(x, y, compact = FALSE) {
+    if (compact && is.matrix(x) && !is.object(x) && ncol(x) > 0L &&
+        (is.null(y) || (is.matrix(y) && !is.object(y) &&
+                       nrow(x) == nrow(y) && ncol(y) > 0L && !anyNA(y))) &&
+        !anyNA(x))
+        return(as.double(nrow(x)))
+    present <- !is.na(x)
+    other <- if (is.null(y)) present else !is.na(y)
+    if (is.matrix(present) && is.matrix(other)) {
+        if (is.null(y))
+            return(crossprod(present))
+        return(crossprod(present, other))
+    }
+    t(present) %*% other
+}
+
 # Set names in one assignment. Retain the data-frame duplicate-name error
 # in the order the caller's labels would previously have been assigned.
 corrTestLabelRows <- function(frame, labels) {
@@ -183,17 +196,20 @@ if(sym) {    dif.corrected <- qnorm(1-alpha/(nvar*(nvar-1)))  } # 1- alpha/2  /n
       ci.adj <- data.frame(lower.adj =as.vector( lower.corrected),r=as.vector(r),upper.adj= as.vector(upper.corrected))}
       cnR <- abbreviate(colnames(r),minlength=minlength)  
       rnR <- abbreviate(rownames(r),minlength=minlength) 
-     if(sym) {k <- 1
-      for(i in 1:(nvar-1)) {for (j in (i+1):nvar) {
-      rownames(ci)[k] <- paste(cnR[i],rnR[j],sep="-")
-      k<- k +1 } }
-    
-      
-      
-      } else {k <- 1
-      for(i in 1:ncol(r)) {for (j in 1:nrow(r)) {
-      rownames(ci)[k] <- paste(cnR[i],rnR[j],sep="-")
-      k<- k +1 }}
+      if (sym && nvar > 1L) {
+          pairs <- which(lower.tri(r), arr.ind = TRUE)
+          labels <- paste(cnR[pairs[, 2L]], rnR[pairs[, 1L]], sep = "-")
+          ci <- corrTestLabelRows(ci, labels)
+      } else if (sym) {
+          k <- 1
+          for (i in 1:(nvar - 1)) for (j in (i + 1):nvar) {
+              rownames(ci)[k] <- paste(cnR[i], rnR[j], sep = "-")
+              k <- k + 1
+          }
+      } else {
+          labels <- paste(rep(cnR[seq_len(ncol(r))], each = nrow(r)),
+                          rep(rnR[seq_len(nrow(r))], ncol(r)), sep = "-")
+          ci <- corrTestLabelRows(ci, labels)
       }
 result <- list(r = r,n=n,t=t,p=p,sym=sym,adjust=adjust,ci=ci,ci.adj = ci.adj,Call=cl)} else {
 result <- list(r=r,n=n,p=p,Call=cl)}
@@ -236,8 +252,43 @@ return(result)
  
 
 #added 9/18/21 to find Spearman and Kendall probabilities 
+# cor.test() with exact = FALSE uses a Student t approximation for
+# Spearman. With complete inputs all pairs can share their column ranks.
+corrTestSpearman <- function(x, y, continuity) {
+    usable <- function(data) {
+        is.matrix(data) && !is.object(data) && is.numeric(data) &&
+            nrow(data) >= 3L && ncol(data) >= 2L && all(is.finite(data)) &&
+            all(vapply(seq_len(ncol(data)),
+                       function(j) any(data[, j] != data[1L, j]), logical(1)))
+    }
+    if (!usable(x) || (!is.null(y) && (!usable(y) || nrow(x) != nrow(y))))
+        return(NULL)
+    r <- cor(x, y, method = "spearman")
+    n <- nrow(x)
+    q <- (n^3 - n) * (1 - r) / 6
+    den <- (n * (n^2 - 1)) / 6
+    if (continuity)
+        den <- den + 1
+    rho <- 1 - q / den
+    statistic <- rho / sqrt((1 - rho^2) / (n - 2))
+    lower <- pt(statistic, df = n - 2)
+    upper <- pt(statistic, df = n - 2, lower.tail = FALSE)
+    p <- 2 * ifelse(q > (n^3 - n) / 6, lower, upper)
+    p[p > 1] <- 1
+    if (is.null(y)) {
+        diag(r) <- 1
+        diag(p) <- 0
+    }
+    list(r = r, p = p)
+}
+
 prob.Kendall <- function(x=x,y=NULL,method=c("kendall","spearman"),continuity=FALSE) {
 
+ if (identical(method, "spearman") && identical(continuity, FALSE)) {
+     result <- corrTestSpearman(x, y, continuity)
+     if (!is.null(result))
+         return(result)
+ }
  exact <- FALSE
  alternative <- "two.sided"
 
