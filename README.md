@@ -1,5 +1,7 @@
 # psych
 
+[한국어](README.ko.md)
+
 ## Performance work in this fork
 
 Based on the CRAN Git mirror of psych 2.6.9. Call `corr.test(x, ci = TRUE)` normally. The change batches confidence interval row labels while keeping the existing statistical calculations.
@@ -35,4 +37,4 @@ Results matched in all 4 cases. Equality checks cover return values, attributes 
 
 Complete-data Spearman calculations share column ranks, and corr.p sets confidence-interval labels in bulk. The 220 × 80 Spearman case went from 367.5 ms to 11.9 ms.
 
-[Project benchmarks](https://github.com/ACORN0415/r-package-performance#확장-검증)
+[Project benchmarks](https://github.com/ACORN0415/r-package-performance#expanded-validation)
